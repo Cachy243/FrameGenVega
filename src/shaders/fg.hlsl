@@ -72,18 +72,27 @@ RWTexture2D<float4> uMotion : register(u0);
 
 float PatchCost(float2 p, float2 v)
 {
+    // diferencia de parches 3x3 sin la media (ZSAD): tolera cambios de brillo/iluminacion
     float2 pa = (p - 0.5 * v) * gInvSize;
     float2 pb = (p + 0.5 * v) * gInvSize;
-    float c = 0;
-    [unroll] for (int y = -1; y <= 1; y++)
+    float a[9], b[9];
+    float ma = 0, mb = 0;
+    [unroll] for (int y = 0; y < 3; y++)
     {
-        [unroll] for (int x = -1; x <= 1; x++)
+        [unroll] for (int x = 0; x < 3; x++)
         {
-            float2 o = float2(x, y) * gInvSize;
-            c += abs(tLA.SampleLevel(sLin, pa + o, 0) - tLB.SampleLevel(sLin, pb + o, 0));
+            float2 o = float2(x - 1, y - 1) * gInvSize;
+            a[y * 3 + x] = tLA.SampleLevel(sLin, pa + o, 0);
+            b[y * 3 + x] = tLB.SampleLevel(sLin, pb + o, 0);
+            ma += a[y * 3 + x];
+            mb += b[y * 3 + x];
         }
     }
-    return c * (1.0 / 9.0);
+    ma *= (1.0 / 9.0);
+    mb *= (1.0 / 9.0);
+    float c = 0;
+    [unroll] for (int i = 0; i < 9; i++) c += abs((a[i] - ma) - (b[i] - mb));
+    return c * (1.0 / 9.0) + 0.25 * abs(ma - mb);
 }
 
 [numthreads(8, 8, 1)]
