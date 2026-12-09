@@ -16,6 +16,7 @@ QUÉ MODO USAR
 - x2: el juego a 30 FPS se ve a 60 FPS. Limita el juego a 30 FPS.
 - Adaptativo: llega a los FPS de tu pantalla (60 Hz) aunque el juego vaya a 35-50 FPS.
 - Calidad del movimiento: "Rendimiento" es el recomendado para la Vega 8.
+  "Ultra rendimiento" gasta menos GPU: úsalo en juegos pesados (Palworld, GTA V).
 - Escalado FSR: pon el juego a 1280x720 en ventana y la app lo agranda a pantalla completa
   con FSR. Da muchos más FPS en la Vega 8.
 
