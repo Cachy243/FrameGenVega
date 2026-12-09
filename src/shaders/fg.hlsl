@@ -72,17 +72,18 @@ RWTexture2D<float4> uMotion : register(u0);
 
 float PatchCost(float2 p, float2 v)
 {
-    // patron en cruz de 5 muestras (centro + 4 vecinos): mitad de costo que 3x3
     float2 pa = (p - 0.5 * v) * gInvSize;
     float2 pb = (p + 0.5 * v) * gInvSize;
-    float2 dx = float2(gInvSize.x, 0);
-    float2 dy = float2(0, gInvSize.y);
-    float c = abs(tLA.SampleLevel(sLin, pa, 0) - tLB.SampleLevel(sLin, pb, 0));
-    c += abs(tLA.SampleLevel(sLin, pa - dx, 0) - tLB.SampleLevel(sLin, pb - dx, 0));
-    c += abs(tLA.SampleLevel(sLin, pa + dx, 0) - tLB.SampleLevel(sLin, pb + dx, 0));
-    c += abs(tLA.SampleLevel(sLin, pa - dy, 0) - tLB.SampleLevel(sLin, pb - dy, 0));
-    c += abs(tLA.SampleLevel(sLin, pa + dy, 0) - tLB.SampleLevel(sLin, pb + dy, 0));
-    return c * 0.2;
+    float c = 0;
+    [unroll] for (int y = -1; y <= 1; y++)
+    {
+        [unroll] for (int x = -1; x <= 1; x++)
+        {
+            float2 o = float2(x, y) * gInvSize;
+            c += abs(tLA.SampleLevel(sLin, pa + o, 0) - tLB.SampleLevel(sLin, pb + o, 0));
+        }
+    }
+    return c * (1.0 / 9.0);
 }
 
 [numthreads(8, 8, 1)]
