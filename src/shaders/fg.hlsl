@@ -119,18 +119,17 @@ void CSMotionRefine(uint3 id : SV_DispatchThreadID)
     float2 pc = uvPrev * gPrevSize;
     int2 ic = int2(floor(pc));
     int2 maxc = int2(gPrevSize) - 1;
-    float2 preds[6];
+    float2 preds[5];
     preds[0] = tMPrev.SampleLevel(sLin, uvPrev, 0).xy;
     preds[1] = tMPrev[clamp(ic + int2(-1, 0), int2(0, 0), maxc)].xy;
     preds[2] = tMPrev[clamp(ic + int2( 1, 0), int2(0, 0), maxc)].xy;
     preds[3] = tMPrev[clamp(ic + int2( 0,-1), int2(0, 0), maxc)].xy;
     preds[4] = tMPrev[clamp(ic + int2( 0, 1), int2(0, 0), maxc)].xy;
-    preds[5] = tMPrev[clamp(ic, int2(0, 0), maxc)].xy;
 
     float2 base = preds[0] * invScale;
     float best = PatchCost(p, float2(0, 0)) * gZeroBias + gLambda * length(base) * 0.25;
     float2 bv = float2(0, 0);
-    [unroll] for (int i = 0; i < 6; i++)
+    [unroll] for (int i = 0; i < 5; i++)
     {
         float2 v = preds[i] * invScale;
         float c = PatchCost(p, v) + gLambda * length(v - base) * 0.25;
@@ -158,70 +157,30 @@ void CSMotionRefine(uint3 id : SV_DispatchThreadID)
     uMotion[id.xy] = float4(bv * gLevelScale, best, 1);
 }
 
-// Refinamiento subpixel Lucas-Kanade (1 iteracion) a 1/2 de resolucion.
-// Corrige el error de +-1..2 px que deja la busqueda por bloques en niveles gruesos.
+// Filtro de mediana 3x3 del campo de movimiento grueso: elimina vectores sueltos erroneos
+float Med9(float v0, float v1, float v2, float v3, float v4, float v5, float v6, float v7, float v8)
+{
+    // red de ordenamiento clasica de 19 comparaciones (opt_med9)
+#define SRT(a, b) { float lo = min(a, b); b = max(a, b); a = lo; }
+    SRT(v1, v2); SRT(v4, v5); SRT(v7, v8); SRT(v0, v1); SRT(v3, v4); SRT(v6, v7);
+    SRT(v1, v2); SRT(v4, v5); SRT(v7, v8); SRT(v0, v3); SRT(v5, v8); SRT(v4, v7);
+    SRT(v3, v6); SRT(v1, v4); SRT(v2, v5); SRT(v4, v7); SRT(v4, v2); SRT(v6, v4);
+    SRT(v4, v2);
+#undef SRT
+    return v4;
+}
+
 [numthreads(8, 8, 1)]
-void CSMotionLK(uint3 id : SV_DispatchThreadID)
+void CSMedian(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= (uint)gSize.x || id.y >= (uint)gSize.y) return;
-    float2 p = float2(id.xy) + 0.5;
-    float4 m = tMPrev.SampleLevel(sLin, p / gSize, 0);
-    float2 vl = m.xy / gLevelScale;
-    float2 pa = (p - 0.5 * vl) * gInvSize;
-    float2 pb = (p + 0.5 * vl) * gInvSize;
-    float a[25], b[25];
-    [unroll] for (int yy = 0; yy < 5; yy++)
-    {
-        [unroll] for (int xx = 0; xx < 5; xx++)
-        {
-            float2 o = float2(xx - 2, yy - 2) * gInvSize;
-            a[yy * 5 + xx] = tLA.SampleLevel(sLin, pa + o, 0);
-            b[yy * 5 + xx] = tLB.SampleLevel(sLin, pb + o, 0);
-        }
-    }
-    float hxx = 0, hxy = 0, hyy = 0, bx = 0, by = 0;
-    float c0 = 0;
-    [unroll] for (int y2 = 1; y2 < 4; y2++)
-    {
-        [unroll] for (int x2 = 1; x2 < 4; x2++)
-        {
-            int c = y2 * 5 + x2;
-            float gx = 0.25 * ((a[c + 1] - a[c - 1]) + (b[c + 1] - b[c - 1]));
-            float gy = 0.25 * ((a[c + 5] - a[c - 5]) + (b[c + 5] - b[c - 5]));
-            float r = b[c] - a[c];
-            hxx += gx * gx; hxy += gx * gy; hyy += gy * gy;
-            bx += gx * r; by += gy * r;
-            c0 += abs(r);
-        }
-    }
-    float det = hxx * hyy - hxy * hxy;
-    float2 dv = float2(0, 0);
-    if (det > 1e-7 && (hxx + hyy) > 1e-4)
-    {
-        dv.x = -(hyy * bx - hxy * by) / det;
-        dv.y = -(hxx * by - hxy * bx) / det;
-        if (dot(dv, dv) > 2.25) dv = float2(0, 0); // fuera de rango: no confiar
-    }
-    // no mover el vector cero de zonas estaticas (HUD)
-    if (dot(vl, vl) < 1e-6 && dot(dv, dv) < 0.0625) dv = float2(0, 0);
-    // aceptar la correccion solo si de verdad mejora la coincidencia
-    if (dv.x != 0 || dv.y != 0)
-    {
-        float2 v2 = vl + dv;
-        float2 pa2 = (p - 0.5 * v2) * gInvSize;
-        float2 pb2 = (p + 0.5 * v2) * gInvSize;
-        float c1 = 0;
-        [unroll] for (int y3 = -1; y3 <= 1; y3++)
-        {
-            [unroll] for (int x3 = -1; x3 <= 1; x3++)
-            {
-                float2 o3 = float2(x3, y3) * gInvSize;
-                c1 += abs(tLB.SampleLevel(sLin, pb2 + o3, 0) - tLA.SampleLevel(sLin, pa2 + o3, 0));
-            }
-        }
-        if (c1 >= c0) dv = float2(0, 0);
-    }
-    uMotion[id.xy] = float4((vl + dv) * gLevelScale, m.z, 1);
+    int2 mx = int2(gSize) - 1;
+    float4 m[9];
+    [unroll] for (int i = 0; i < 9; i++)
+        m[i] = tMPrev[clamp(int2(id.xy) + int2(i % 3 - 1, i / 3 - 1), int2(0, 0), mx)];
+    float vx = Med9(m[0].x, m[1].x, m[2].x, m[3].x, m[4].x, m[5].x, m[6].x, m[7].x, m[8].x);
+    float vy = Med9(m[0].y, m[1].y, m[2].y, m[3].y, m[4].y, m[5].y, m[6].y, m[7].y, m[8].y);
+    uMotion[id.xy] = float4(vx, vy, m[4].z, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -245,13 +204,15 @@ void CSWarp(uint3 id : SV_DispatchThreadID)
     int2 i0 = int2(floor(pm));
     int2 maxm = int2(gPrevSize) - 1;
 
-    float2 cands[5];
-    float  costs[5];
+    // candidatos: bilineal, los 4 texeles vecinos y 4 lejanos (+-4 texeles) para tener vectores
+    // de las dos capas (objeto y fondo) cerca de los bordes
+    float2 cands[9];
+    float  costs[9];
     float4 mb = tM.SampleLevel(sLin, uvM, 0);
     cands[0] = mb.xy; costs[0] = mb.z;
-    [unroll] for (int k = 0; k < 4; k++)
+    [unroll] for (int k = 0; k < 8; k++)
     {
-        int2 o = int2(k & 1, k >> 1);
+        int2 o = k < 4 ? int2(k & 1, k >> 1) : (k == 4 ? int2(-4, 0) : k == 5 ? int2(5, 0) : k == 6 ? int2(0, -4) : int2(0, 5));
         float4 m = tM[clamp(i0 + o, int2(0, 0), maxm)];
         cands[k + 1] = m.xy; costs[k + 1] = m.z;
     }
@@ -260,52 +221,21 @@ void CSWarp(uint3 id : SV_DispatchThreadID)
     float bestD = 1e9;
     float3 bestA = 0, bestB = 0;
     float bestCost = 0;
-    float2 bestV = 0;
-    [unroll] for (int j = 0; j < 5; j++)
+    [unroll] for (int j = 0; j < 9; j++)
     {
         float2 v = cands[j];
         float3 ca = tA.SampleLevel(sLin, (pix - t * v) * gInvFullSize, 0).rgb;
         float3 cb = tB.SampleLevel(sLin, (pix + (1.0 - t) * v) * gInvFullSize, 0).rgb;
         float d = dot(abs(ca - cb), float3(0.333, 0.334, 0.333));
         if (j == 0) d *= 0.9; // pequena preferencia por el vector suavizado
-        if (d < bestD) { bestD = d; bestA = ca; bestB = cb; bestCost = costs[j]; bestV = v; }
+        if (d < bestD) { bestD = d; bestA = ca; bestB = cb; bestCost = costs[j]; }
     }
 
-    // oclusion / mala coincidencia
+    // oclusion / mala coincidencia: usa el frame mas cercano en el tiempo en vez de mezclar (evita fantasmas)
     float k1 = saturate((bestD - gOcclThresh) / gOcclThresh);
     float k2 = saturate((bestCost - 0.06) / 0.06);
     float occK = max(k1, k2);
     float wNear = t < 0.5 ? 0.0 : 1.0;
-    if (occK > 0.0)
-    {
-        // busca el vector de la "otra capa" (objeto que tapa / fondo) alrededor
-        float2 vo = bestV;
-        float far = 0;
-        [unroll] for (int q = 0; q < 8; q++)
-        {
-            int2 off = int2(q == 0 ? -4 : q == 1 ? 4 : q == 4 ? -3 : q == 5 ? 3 : q == 6 ? -3 : q == 7 ? 3 : 0,
-                            q == 2 ? -4 : q == 3 ? 4 : q == 4 ? -3 : q == 5 ? -3 : q == 6 ? 3 : q == 7 ? 3 : 0);
-            float2 vv = tM[clamp(i0 + off, int2(0, 0), maxm)].xy;
-            float dd = dot(vv - bestV, vv - bestV);
-            if (dd > far) { far = dd; vo = vv; }
-        }
-        [unroll] for (int kk = 0; kk < 5; kk++)
-        {
-            float dd2 = dot(cands[kk] - bestV, cands[kk] - bestV);
-            if (dd2 > far) { far = dd2; vo = cands[kk]; }
-        }
-        if (far > 1.0)
-        {
-            float2 pa = pix - t * bestV;
-            float2 pb = pix + (1.0 - t) * bestV;
-            // si la muestra de B pertenece a la otra capa, existe en A desplazada por vo
-            float3 aOfB = tA.SampleLevel(sLin, (pb - vo) * gInvFullSize, 0).rgb;
-            float3 bOfA = tB.SampleLevel(sLin, (pa + vo) * gInvFullSize, 0).rgb;
-            float eB = dot(abs(bestB - aOfB), float3(0.333, 0.334, 0.333)); // pequeno: B esta tapado -> usar A
-            float eA = dot(abs(bestA - bOfA), float3(0.333, 0.334, 0.333)); // pequeno: A esta tapado -> usar B
-            wNear = saturate(0.5 + (eB - eA) * 8.0);
-        }
-    }
     float w = lerp(t, wNear, occK);
     float3 c = lerp(bestA, bestB, w);
     uOut[id.xy] = float4(c, 1);
