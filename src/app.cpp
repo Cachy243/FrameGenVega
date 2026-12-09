@@ -12,7 +12,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_5.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <dwmapi.h>
@@ -597,7 +597,15 @@ public:
         DXGI_OUTPUT_DESC od;
         out->GetDesc(&od);
         outRect = od.DesktopCoordinates;
-        HRESULT hr = out1->DuplicateOutput(dev, &dup);
+        HRESULT hr = E_FAIL;
+        ComPtr<IDXGIOutput5> out5;
+        if (SUCCEEDED(out->QueryInterface(IID_PPV_ARGS(&out5))))
+        {
+            // pide siempre BGRA 8 bits: si Windows tiene HDR activado, lo convierte solo
+            DXGI_FORMAT fmts[] = { DXGI_FORMAT_B8G8R8A8_UNORM };
+            hr = out5->DuplicateOutput1(dev, 0, 1, fmts, &dup);
+        }
+        if (FAILED(hr)) hr = out1->DuplicateOutput(dev, &dup);
         if (FAILED(hr)) { Log("DuplicateOutput fallo hr=0x%08x", (unsigned)hr); return false; }
         DXGI_OUTDUPL_DESC dd;
         dup->GetDesc(&dd);
@@ -754,6 +762,7 @@ private:
     int64_t schedTime = 0;
     // adaptativo
     int64_t nextPresent = 0;
+    int64_t refreshQ = 0; // duracion de un refresco de la pantalla (ticks QPC)
     // contadores por segundo
     int secReal = 0, secOut = 0;
     int64_t secStart = 0;
@@ -927,7 +936,8 @@ private:
         {
             wchar_t txt[160];
             int gx = st.gpuMsX100.load();
-            swprintf(txt, 160, L"FrameGen %ls  |  real %d FPS  →  %d FPS  |  GPU %d.%02d ms", tag, st.realFps.load(), st.outFps.load(), gx / 100, gx % 100);
+            if (gx > 0) swprintf(txt, 160, L"FrameGen %ls  |  real %d FPS  →  %d FPS  |  GPU %d.%02d ms", tag, st.realFps.load(), st.outFps.load(), gx / 100, gx % 100);
+            else swprintf(txt, 160, L"FrameGen %ls  |  real %d FPS  →  %d FPS", tag, st.realFps.load(), st.outFps.load());
             d2rt->BeginDraw();
             D2D1_RECT_F r = D2D1::RectF((float)dstRect.left + 8, (float)dstRect.top + 8, (float)dstRect.left + 520, (float)dstRect.top + 38);
             d2rt->FillRectangle(r, brBack.Get());
@@ -992,8 +1002,10 @@ private:
 
         if (c.mode == 0)
         {
-            // x2: frame intermedio ya, el real medio intervalo despues
-            if (hist.size() >= 2 && hist.back().start == hist[hist.size() - 2].ts)
+            // x2: frame intermedio ya, el real medio intervalo despues.
+            // Si el juego ya va a mas de la mitad de los Hz de la pantalla, x2 no cabe: se muestra tal cual.
+            bool fits = refreshQ == 0 || emaQ > 1.8 * (double)refreshQ;
+            if (fits && hist.size() >= 2 && hist.back().start == hist[hist.size() - 2].ts)
             {
                 ShowGen(hist[hist.size() - 2].slot, slot, 0.5f, c);
                 schedSlot = slot;
@@ -1101,6 +1113,9 @@ private:
                 st.outFps = (int)std::lround(secOut * k);
                 eng.PollTiming();
                 st.gpuMsX100 = (int)std::lround(eng.gpuMs * 100.0);
+                DWM_TIMING_INFO tiq = {};
+                tiq.cbSize = sizeof(tiq);
+                if (SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &tiq)) && tiq.qpcRefreshPeriod > 0) refreshQ = (int64_t)tiq.qpcRefreshPeriod;
                 secReal = secOut = 0;
                 secStart = now;
             }
