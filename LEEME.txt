@@ -1,0 +1,26 @@
+FrameGen Vega - Frame Generation para gráficos integrados
+========================================================
+Hecho para: Ryzen 7 5875U con Radeon Vega 8, 16 GB RAM doble canal, Windows 11.
+
+CÓMO USARLA
+1. Abre FrameGenVega.exe (no se instala nada).
+2. Abre tu juego y ponlo en "Ventana sin bordes" (Borderless / Windowed Fullscreen).
+   - Minecraft: F11 funciona. ULTRAKILL / Palworld / GTA V: Opciones > Pantalla > Ventana sin bordes.
+   - Roblox: ventana normal o maximizada.
+3. Haz clic dentro del juego y pulsa Ctrl+Alt+F. Para quitarlo, pulsa Ctrl+Alt+F otra vez.
+   (También puedes usar el botón "Activar en 5 segundos" y cambiar al juego).
+
+QUÉ MODO USAR
+- x2: el juego a 30 FPS se ve a 60 FPS. Limita el juego a 30 FPS.
+- Adaptativo: llega a los FPS de tu pantalla (60 Hz) aunque el juego vaya a 35-50 FPS.
+- Calidad del movimiento: "Rendimiento" es el recomendado para la Vega 8.
+- Escalado FSR: pon el juego a 1280x720 en ventana y la app lo agranda a pantalla completa
+  con FSR. Da muchos más FPS en la Vega 8.
+
+CONSEJOS PARA LA VEGA 8
+- Conecta el cargador y usa el modo de energía "Máximo rendimiento".
+- En el BIOS de la HP, si se puede, deja 2 GB de memoria para la GPU (UMA Frame Buffer).
+- Desactiva HDR en Windows.
+
+SI ALGO FALLA
+- Botón "Abrir carpeta del log" > manda el archivo log.txt.
