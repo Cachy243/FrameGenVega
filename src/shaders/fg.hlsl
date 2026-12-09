@@ -180,6 +180,7 @@ void CSMotionLK(uint3 id : SV_DispatchThreadID)
         }
     }
     float hxx = 0, hxy = 0, hyy = 0, bx = 0, by = 0;
+    float c0 = 0;
     [unroll] for (int y2 = 1; y2 < 4; y2++)
     {
         [unroll] for (int x2 = 1; x2 < 4; x2++)
@@ -190,6 +191,7 @@ void CSMotionLK(uint3 id : SV_DispatchThreadID)
             float r = b[c] - a[c];
             hxx += gx * gx; hxy += gx * gy; hyy += gy * gy;
             bx += gx * r; by += gy * r;
+            c0 += abs(r);
         }
     }
     float det = hxx * hyy - hxy * hxy;
@@ -202,6 +204,23 @@ void CSMotionLK(uint3 id : SV_DispatchThreadID)
     }
     // no mover el vector cero de zonas estaticas (HUD)
     if (dot(vl, vl) < 1e-6 && dot(dv, dv) < 0.0625) dv = float2(0, 0);
+    // aceptar la correccion solo si de verdad mejora la coincidencia
+    if (dv.x != 0 || dv.y != 0)
+    {
+        float2 v2 = vl + dv;
+        float2 pa2 = (p - 0.5 * v2) * gInvSize;
+        float2 pb2 = (p + 0.5 * v2) * gInvSize;
+        float c1 = 0;
+        [unroll] for (int y3 = -1; y3 <= 1; y3++)
+        {
+            [unroll] for (int x3 = -1; x3 <= 1; x3++)
+            {
+                float2 o3 = float2(x3, y3) * gInvSize;
+                c1 += abs(tLB.SampleLevel(sLin, pb2 + o3, 0) - tLA.SampleLevel(sLin, pa2 + o3, 0));
+            }
+        }
+        if (c1 >= c0) dv = float2(0, 0);
+    }
     uMotion[id.xy] = float4((vl + dv) * gLevelScale, m.z, 1);
 }
 
