@@ -240,7 +240,7 @@ public:
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     bool warp = false;
-    ComPtr<ID3D11ComputeShader> csLuma, csDown, csDiff, csCoarse, csRefine, csWarp, csEasu;
+    ComPtr<ID3D11ComputeShader> csLuma, csDown, csDiff, csCoarse, csRefine, csLK, csWarp, csEasu;
     ComPtr<ID3D11VertexShader> vsFull;
     ComPtr<ID3D11PixelShader> psCopy, psRcas;
     ComPtr<ID3D11SamplerState> samp;
@@ -252,8 +252,8 @@ public:
     int srcW = 0, srcH = 0;
     int lw[4] = {}, lh[4] = {};
     Tex motion[4];
+    Tex motionLK;   // campo final refinado (1/2 de resolucion)
     Tex gen, easu;
-    int finalMotion = 1;
     int mA = -1, mB = -1;
     uint64_t mSeqA = 0, mSeqB = 0;
     int mQuality = -1;
@@ -291,6 +291,8 @@ public:
                 (unsigned)(ds.DedicatedVideoMemory >> 20), (unsigned)(ds.SharedSystemMemory >> 20), (unsigned)got, warp ? " [WARP]" : "");
             ComPtr<IDXGIDevice1> d1;
             if (SUCCEEDED(dev.As(&d1))) d1->SetMaximumFrameLatency(1);
+            HRESULT hp = dxd->SetGPUThreadPriority(7);
+            if (FAILED(hp)) Log("Prioridad GPU alta no disponible (0x%08x)", (unsigned)hp);
         }
 #define MKCS(var, name) if (FAILED(dev->CreateComputeShader(name, sizeof(name), nullptr, &var))) { Log("shader " #name " fallo"); return false; }
         MKCS(csLuma, g_CSLuma);
@@ -298,6 +300,7 @@ public:
         MKCS(csDiff, g_CSDiff);
         MKCS(csCoarse, g_CSMotionCoarse);
         MKCS(csRefine, g_CSMotionRefine);
+        MKCS(csLK, g_CSMotionLK);
         MKCS(csWarp, g_CSWarp);
         MKCS(csEasu, g_CSEasu);
 #undef MKCS
@@ -365,9 +368,10 @@ public:
             s.seq = 0;
         }
         for (int k = 0; k < 4; k++) if (!MakeTex(dev.Get(), motion[k], lw[k], lh[k], DXGI_FORMAT_R16G16B16A16_FLOAT, true)) return false;
+        if (!MakeTex(dev.Get(), motionLK, lw[0], lh[0], DXGI_FORMAT_R16G16B16A16_FLOAT, true)) return false;
         if (!MakeTex(dev.Get(), gen, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, true)) return false;
         mA = mB = -1;
-        Log("Fuente %dx%d, movimiento final a %dx%d", w, h, lw[1], lh[1]);
+        Log("Fuente %dx%d, movimiento final a %dx%d", w, h, lw[0], lh[0]);
         return true;
     }
 
@@ -474,13 +478,18 @@ public:
             CBData e = MkCB(lw[k], lh[k]);
             e.prevSize[0] = (float)lw[k + 1]; e.prevSize[1] = (float)lh[k + 1];
             e.levelScale = (float)(2 << k);
-            e.radius = (k == last) ? 3.0f : 2.0f; // anillos de busqueda: 1, 0.5 (+0.25 en el nivel final)
+            e.radius = 2.0f; // anillos de busqueda: paso 1 y 0.5
             e.lambda = 0.004f;
             e.zeroBias = 0.85f;
             SetCB(e);
             Run(csRefine.Get(), { A.lum[k].srv.Get(), B.lum[k].srv.Get(), motion[k + 1].srv.Get() }, motion[k].uav.Get(), lw[k], lh[k]);
         }
-        finalMotion = last;
+        // refinamiento subpixel a 1/2 de resolucion
+        CBData f = MkCB(lw[0], lh[0]);
+        f.prevSize[0] = (float)lw[last]; f.prevSize[1] = (float)lh[last];
+        f.levelScale = 2.0f;
+        SetCB(f);
+        Run(csLK.Get(), { A.lum[0].srv.Get(), B.lum[0].srv.Get(), motion[last].srv.Get() }, motionLK.uav.Get(), lw[0], lh[0]);
         mA = a; mB = b; mSeqA = A.seq; mSeqB = B.seq; mQuality = quality;
         motionCount++;
     }
@@ -492,13 +501,13 @@ public:
         if (timing) { ctx->Begin(q.dis.Get()); ctx->End(q.t0.Get()); }
         if (!(mA == a && mB == b && mSeqA == slots[a].seq && mSeqB == slots[b].seq && mQuality == quality)) ComputeMotion(a, b, quality);
         CBData d = MkCB(srcW, srcH);
-        d.prevSize[0] = (float)motion[finalMotion].w; d.prevSize[1] = (float)motion[finalMotion].h;
+        d.prevSize[0] = (float)motionLK.w; d.prevSize[1] = (float)motionLK.h;
         d.t = t;
         d.occl = 0.10f;
         d.fullSize[0] = (float)srcW; d.fullSize[1] = (float)srcH;
         d.invFull[0] = 1.0f / srcW; d.invFull[1] = 1.0f / srcH;
         SetCB(d);
-        Run(csWarp.Get(), { slots[a].color.srv.Get(), slots[b].color.srv.Get(), motion[finalMotion].srv.Get() }, gen.uav.Get(), srcW, srcH);
+        Run(csWarp.Get(), { slots[a].color.srv.Get(), slots[b].color.srv.Get(), motionLK.srv.Get() }, gen.uav.Get(), srcW, srcH);
         if (timing) { ctx->End(q.t1.Get()); ctx->End(q.dis.Get()); q.used = true; qIdx = (qIdx + 1) % 4; }
         warpCount++;
         return gen.srv.Get();
@@ -1417,10 +1426,10 @@ static void CostModel(Report& R, int W, int H, int quality, double& motionMs, do
     int R5 = 5;
     double coarseF = 18.0 * (1 + (2 * R5 + 1) * (2 * R5 + 1));   // parche 3x3 x 2 frames
     double refineF = 18.0 * (1 + 6 + 16) + 6;                     // niveles intermedios
-    double finalF = 18.0 * (1 + 6 + 24) + 6;                      // nivel final con paso 0.25
+    double lkF = 50.0 + 1;                                         // Lucas-Kanade 5x5 x 2 frames
     motionMs = v.Pass(n4, coarseF, coarseF * 2.5, n4 * 8 * 2) + v.Pass(n3, refineF, refineF * 2.5, n3 * 16)
-        + v.Pass(n2, quality ? refineF : finalF, (quality ? refineF : finalF) * 2.5, n2 * 16);
-    if (quality) motionMs += v.Pass(n1, finalF, finalF * 2.5, n1 * 16);
+        + v.Pass(n2, refineF, refineF * 2.5, n2 * 16) + v.Pass(n1, lkF, 200, n1 * 8 + n1 * 8);
+    if (quality) motionMs += v.Pass(n1, refineF, refineF * 2.5, n1 * 16);
     warpMs = v.Pass(full, 17, 70, full * 4 * 2 * 1.5 + full * 4);
     // FSR 1 a 1080p de salida desde la misma resolucion (solo RCAS) o EASU desde 720p
     double outPx = 1920.0 * 1080.0;
@@ -1490,7 +1499,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
         // vectores de movimiento
         std::vector<uint8_t> dummy;
         std::vector<float> mv;
-        Tex& M = e.motion[e.finalMotion];
+        Tex& M = e.motionLK;
         Readback(e, M.t.Get(), dummy, &mv);
         auto at = [&](float fx, float fy, float& vx, float& vy) {
             int x = std::min(M.w - 1, (int)(fx / W * M.w)), y = std::min(M.h - 1, (int)(fy / H * M.h));
