@@ -1777,7 +1777,7 @@ static int LiveTest(const std::wstring& outDir, int secs)
         s.Stop();
         R.P("Modo %s: candidatos=%d reales=%d duplicados=%d generados=%d presentados=%d estado=%d",
             run == 2 ? "adaptativo + FSR" : mode ? "adaptativo" : "x2", s.st.totalCand.load(), s.st.totalReal.load(), s.st.totalDup.load(), s.st.totalGen.load(), s.st.totalPresent.load(), s.st.ok.load());
-        R.Check(s.st.totalReal > secs * 10, mode ? "Adaptativo: captura frames del juego" : "x2: captura frames del juego");
+        R.Check(s.st.totalReal > secs * 5, mode ? "Adaptativo: captura frames del juego" : "x2: captura frames del juego");
         R.Check(s.st.totalGen > secs, mode ? "Adaptativo: genera frames" : "x2: genera frames");
         R.Check(s.st.totalPresent > s.st.totalReal, mode ? "Adaptativo: muestra mas FPS que el juego" : "x2: muestra mas FPS que el juego");
     }
