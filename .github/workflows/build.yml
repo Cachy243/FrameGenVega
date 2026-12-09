@@ -63,6 +63,27 @@ jobs:
           Copy-Item "$env:APPDATA\FrameGenVega\log.txt" resultados\log_livetest.txt -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      - name: Captura de la interfaz
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--uishot','resultados' -Wait
+
+      - name: Publicar capturas (rama capturas)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          New-Item -ItemType Directory -Force cap | Out-Null
+          Copy-Item resultados\caso1_generado.png, resultados\caso1_esperado.png, resultados\overlay_*.png, resultados\ui.png, resultados\*.txt cap\ -ErrorAction SilentlyContinue
+          git checkout -q --orphan capturas
+          git rm -rq --cached .
+          git add -f cap
+          git commit -q -m "capturas $env:GITHUB_RUN_NUMBER"
+          git push -q -f origin capturas
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
