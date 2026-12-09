@@ -37,6 +37,8 @@ jobs:
         run: cl /nologo /O2 /EHsc /std:c++17 /utf-8 /MT /W3 /DUNICODE /D_UNICODE /Ibuild /Ithird_party/ffx src/app.cpp /Fe:FrameGenVega.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib ole32.lib comctl32.lib shell32.lib user32.lib gdi32.lib uuid.lib advapi32.lib
 
       - name: Autoprueba con GPU simulada (WARP) + simulacion Vega 8
+        id: selftest
+        continue-on-error: true
         shell: pwsh
         run: |
           $p = Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--selftest','resultados','--warp' -Wait -PassThru
@@ -55,9 +57,14 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: resultados-pruebas
           path: resultados
+
+      - name: Comprobar autoprueba
+        if: steps.selftest.outcome != 'success'
+        run: exit 1
 
       - name: Empaquetar
         shell: pwsh
