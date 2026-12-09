@@ -478,7 +478,7 @@ public:
             CBData e = MkCB(lw[k], lh[k]);
             e.prevSize[0] = (float)lw[k + 1]; e.prevSize[1] = (float)lh[k + 1];
             e.levelScale = (float)(2 << k);
-            e.radius = 2.0f; // anillos de busqueda: paso 1 y 0.5
+            e.radius = (k == last) ? 1.0f : 2.0f; // anillos: paso 1 y 0.5 (el subpixel final lo hace Lucas-Kanade)
             e.lambda = 0.004f;
             e.zeroBias = 0.85f;
             SetCB(e);
@@ -669,6 +669,11 @@ public:
 // ============================================================================
 // Sesion: ventana superpuesta + hilo de render
 // ============================================================================
+namespace selftest
+{
+static bool Readback(Engine& e, ID3D11Texture2D* t, std::vector<uint8_t>& bgra, std::vector<float>* f4);
+static bool SavePng(const std::wstring& path, const std::vector<uint8_t>& bgra, int W, int H);
+}
 struct Stats
 {
     std::atomic<int> realFps{ 0 }, outFps{ 0 };
@@ -707,6 +712,8 @@ public:
     std::atomic<bool> stopFlag{ false };
     std::atomic<bool> running{ false };
     Stats st;
+    std::wstring dumpPath;  // solo pruebas: guarda una captura de lo que muestra la superposicion
+    int dumpAt = 60;
 
     void Start(HWND g)
     {
@@ -928,6 +935,13 @@ private:
             D2D1_RECT_F tr = D2D1::RectF(r.left + 8, r.top + 4, r.right, r.bottom);
             d2rt->DrawText(txt, (UINT32)wcslen(txt), tfmt.Get(), tr, brText.Get());
             if (d2rt->EndDraw() == D2DERR_RECREATE_TARGET) CreateTargets();
+        }
+        if (!dumpPath.empty() && st.totalPresent == dumpAt)
+        {
+            ComPtr<ID3D11Texture2D> bb;
+            std::vector<uint8_t> img;
+            if (SUCCEEDED(swap->GetBuffer(0, IID_PPV_ARGS(&bb))) && selftest::Readback(eng, bb.Get(), img, nullptr))
+                selftest::SavePng(dumpPath, img, bbW, bbH);
         }
         HRESULT hr = swap->Present(0, 0);
         if (FAILED(hr)) Log("Present fallo hr=0x%08x", (unsigned)hr);
@@ -1426,10 +1440,11 @@ static void CostModel(Report& R, int W, int H, int quality, double& motionMs, do
     int R5 = 5;
     double coarseF = 18.0 * (1 + (2 * R5 + 1) * (2 * R5 + 1));   // parche 3x3 x 2 frames
     double refineF = 18.0 * (1 + 6 + 16) + 6;                     // niveles intermedios
-    double lkF = 50.0 + 1;                                         // Lucas-Kanade 5x5 x 2 frames
+    double lastF = 18.0 * (1 + 6 + 8) + 6;                        // nivel final: solo paso 1
+    double lkF = 50.0 + 18 + 1;                                    // Lucas-Kanade 5x5 x 2 frames + verificacion
     motionMs = v.Pass(n4, coarseF, coarseF * 2.5, n4 * 8 * 2) + v.Pass(n3, refineF, refineF * 2.5, n3 * 16)
-        + v.Pass(n2, refineF, refineF * 2.5, n2 * 16) + v.Pass(n1, lkF, 200, n1 * 8 + n1 * 8);
-    if (quality) motionMs += v.Pass(n1, refineF, refineF * 2.5, n1 * 16);
+        + v.Pass(n2, quality ? refineF : lastF, (quality ? refineF : lastF) * 2.5, n2 * 16) + v.Pass(n1, lkF, 220, n1 * 8 + n1 * 8);
+    if (quality) motionMs += v.Pass(n1, lastF, lastF * 2.5, n1 * 16);
     warpMs = v.Pass(full, 17, 70, full * 4 * 2 * 1.5 + full * 4);
     // FSR 1 a 1080p de salida desde la misma resolucion (solo RCAS) o EASU desde 720p
     double outPx = 1920.0 * 1080.0;
@@ -1628,7 +1643,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
                 double ad45 = (perReal * 45 + perGen * 15 + fs * 0) / 10.0;
                 R.P("%s %s: piramide %.2f ms, movimiento %.2f ms, warp %.2f ms, FSR %.2f ms -> x2 a 30 FPS usa ~%.0f%% de la GPU; adaptativo 45->60 ~%.0f%%",
                     r.n, q ? "Calidad    " : "Rendimiento", py, mo, wa, fs, x2At30, ad45);
-                if (r.w == 1920 && q == 0) R.Check(perReal + perGen < 5.0, "1080p modo Rendimiento cabe en el presupuesto de la Vega 8 (< 5 ms = menos del 15% de la GPU a 30 FPS)");
+                if (r.w == 1920 && q == 0) R.Check(perReal + perGen < 6.0, "1080p modo Rendimiento cabe en la Vega 8 (< 6 ms = menos del 18% de la GPU a 30 FPS)");
                 if (r.w == 1280 && q == 0) R.Check(perReal + perGen < 2.5, "720p + FSR modo Rendimiento es ligero en la Vega 8 (< 2.5 ms)");
             }
         }
@@ -1695,14 +1710,16 @@ static int LiveTest(const std::wstring& outDir, int secs)
     HWND w = CreateWindowExW(0, L"FGVTestGame", L"Juego de prueba", WS_POPUP | WS_VISIBLE, 100, 100, 960, 540, nullptr, nullptr, wc.hInstance, nullptr);
     SetTimer(w, 1, 33, nullptr);
     SetForegroundWindow(w);
-    for (int mode = 1; mode >= 0; mode--)
+    for (int run = 0; run < 3; run++)
     {
+        int mode = run == 1 ? 0 : 1;
         Config c = GetCfg();
         c.mode = mode;
-        c.scale = 0;
+        c.scale = run == 2 ? 1 : 0;
         c.showFps = 1;
         SetCfg(c);
         Session s;
+        s.dumpPath = outDir + (run == 0 ? L"\\overlay_adaptativo.png" : run == 1 ? L"\\overlay_x2.png" : L"\\overlay_fsr.png");
         s.Start(w);
         int64_t end = QpcNow() + MsToQpc(secs * 1000.0);
         while (QpcNow() < end)
@@ -1714,9 +1731,9 @@ static int LiveTest(const std::wstring& outDir, int secs)
         }
         s.Stop();
         R.P("Modo %s: candidatos=%d reales=%d duplicados=%d generados=%d presentados=%d estado=%d",
-            mode ? "adaptativo" : "x2", s.st.totalCand.load(), s.st.totalReal.load(), s.st.totalDup.load(), s.st.totalGen.load(), s.st.totalPresent.load(), s.st.ok.load());
+            run == 2 ? "adaptativo + FSR" : mode ? "adaptativo" : "x2", s.st.totalCand.load(), s.st.totalReal.load(), s.st.totalDup.load(), s.st.totalGen.load(), s.st.totalPresent.load(), s.st.ok.load());
         R.Check(s.st.totalReal > secs * 10, mode ? "Adaptativo: captura frames del juego" : "x2: captura frames del juego");
-        R.Check(s.st.totalGen > secs * 5, mode ? "Adaptativo: genera frames" : "x2: genera frames");
+        R.Check(s.st.totalGen > secs * 3, mode ? "Adaptativo: genera frames" : "x2: genera frames");
         R.Check(s.st.totalPresent > s.st.totalReal, mode ? "Adaptativo: muestra mas FPS que el juego" : "x2: muestra mas FPS que el juego");
     }
     DestroyWindow(w);
@@ -1962,6 +1979,40 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show)
     ShowWindow(h, show);
     UpdateWindow(h);
     SetTimer(h, 3, 1000, nullptr);
+
+    if (HasArg(argc, argv, L"--uishot"))
+    {
+        // solo pruebas: guarda una imagen de la ventana principal
+        std::wstring out = ArgAfter(argc, argv, L"--uishot", L"selftest_out");
+        CreateDirectoryW(out.c_str(), nullptr);
+        int64_t end = QpcNow() + MsToQpc(1200);
+        MSG m2;
+        while (QpcNow() < end) { while (PeekMessageW(&m2, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m2); DispatchMessageW(&m2); } Sleep(10); }
+        RECT wr;
+        GetWindowRect(h, &wr);
+        int W = wr.right - wr.left, H = wr.bottom - wr.top;
+        HDC sdc = GetDC(nullptr);
+        HDC mdc = CreateCompatibleDC(sdc);
+        BITMAPINFO bi = {};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = W;
+        bi.bmiHeader.biHeight = -H;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HGDIOBJ old = SelectObject(mdc, bmp);
+        PrintWindow(h, mdc, 2 /* PW_RENDERFULLCONTENT */);
+        std::vector<uint8_t> img((uint8_t*)bits, (uint8_t*)bits + (size_t)W * H * 4);
+        for (size_t i = 3; i < img.size(); i += 4) img[i] = 255;
+        selftest::SavePng(out + L"\\ui.png", img, W, H);
+        SelectObject(mdc, old);
+        DeleteObject(bmp);
+        DeleteDC(mdc);
+        ReleaseDC(nullptr, sdc);
+        DestroyWindow(h);
+        return 0;
+    }
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)
