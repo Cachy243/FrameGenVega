@@ -474,6 +474,7 @@ public:
             CBData e = MkCB(lw[k], lh[k]);
             e.prevSize[0] = (float)lw[k + 1]; e.prevSize[1] = (float)lh[k + 1];
             e.levelScale = (float)(2 << k);
+            e.radius = (k == last) ? 3.0f : 2.0f; // anillos de busqueda: 1, 0.5 (+0.25 en el nivel final)
             e.lambda = 0.004f;
             e.zeroBias = 0.85f;
             SetCB(e);
@@ -1414,11 +1415,13 @@ static void CostModel(Report& R, int W, int H, int quality, double& motionMs, do
     pyrMs = v.Pass(n1, 1, 6, full * 4 + n1 * 2) + v.Pass(n2, 1, 4, n1 * 2 + n2 * 2) + v.Pass(n3, 1, 4, n2 * 2) + v.Pass(n4, 1, 4, n3 * 2)
         + v.Pass(n2, 2, 6, n2 * 4); // deteccion de duplicados
     int R5 = 5;
-    double coarseF = 18.0 * (1 + (2 * R5 + 1) * (2 * R5 + 1));
-    double refineF = 18.0 * (1 + 6 + 16) + 6;
-    motionMs = v.Pass(n4, coarseF, coarseF * 2.5, n4 * 8 * 2) + v.Pass(n3, refineF, refineF * 2.5, n3 * 16) + v.Pass(n2, refineF, refineF * 2.5, n2 * 16);
-    if (quality) motionMs += v.Pass(n1, refineF, refineF * 2.5, n1 * 16);
-    warpMs = v.Pass(full, 15, 60, full * 4 * 2 * 1.5 + full * 4);
+    double coarseF = 10.0 * (1 + (2 * R5 + 1) * (2 * R5 + 1));   // cruz de 5 muestras x 2 frames
+    double refineF = 10.0 * (1 + 6 + 16) + 6;                     // niveles intermedios
+    double finalF = 10.0 * (1 + 6 + 24) + 6;                      // nivel final con paso 0.25
+    motionMs = v.Pass(n4, coarseF, coarseF * 2.5, n4 * 8 * 2) + v.Pass(n3, refineF, refineF * 2.5, n3 * 16)
+        + v.Pass(n2, quality ? refineF : finalF, (quality ? refineF : finalF) * 2.5, n2 * 16);
+    if (quality) motionMs += v.Pass(n1, finalF, finalF * 2.5, n1 * 16);
+    warpMs = v.Pass(full, 17, 70, full * 4 * 2 * 1.5 + full * 4);
     // FSR 1 a 1080p de salida desde la misma resolucion (solo RCAS) o EASU desde 720p
     double outPx = 1920.0 * 1080.0;
     fsrMs = v.Pass(outPx, 12, 120, outPx * 4 + full * 4) + v.Pass(outPx, 5, 40, outPx * 8);
