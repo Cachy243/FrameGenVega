@@ -72,18 +72,17 @@ RWTexture2D<float4> uMotion : register(u0);
 
 float PatchCost(float2 p, float2 v)
 {
+    // patron en cruz de 5 muestras (centro + 4 vecinos): mitad de costo que 3x3
     float2 pa = (p - 0.5 * v) * gInvSize;
     float2 pb = (p + 0.5 * v) * gInvSize;
-    float c = 0;
-    [unroll] for (int y = -1; y <= 1; y++)
-    {
-        [unroll] for (int x = -1; x <= 1; x++)
-        {
-            float2 o = float2(x, y) * gInvSize;
-            c += abs(tLA.SampleLevel(sLin, pa + o, 0) - tLB.SampleLevel(sLin, pb + o, 0));
-        }
-    }
-    return c * (1.0 / 9.0);
+    float2 dx = float2(gInvSize.x, 0);
+    float2 dy = float2(0, gInvSize.y);
+    float c = abs(tLA.SampleLevel(sLin, pa, 0) - tLB.SampleLevel(sLin, pb, 0));
+    c += abs(tLA.SampleLevel(sLin, pa - dx, 0) - tLB.SampleLevel(sLin, pb - dx, 0));
+    c += abs(tLA.SampleLevel(sLin, pa + dx, 0) - tLB.SampleLevel(sLin, pb + dx, 0));
+    c += abs(tLA.SampleLevel(sLin, pa - dy, 0) - tLB.SampleLevel(sLin, pb - dy, 0));
+    c += abs(tLA.SampleLevel(sLin, pa + dy, 0) - tLB.SampleLevel(sLin, pb + dy, 0));
+    return c * 0.2;
 }
 
 [numthreads(8, 8, 1)]
@@ -137,9 +136,10 @@ void CSMotionRefine(uint3 id : SV_DispatchThreadID)
         if (c < best) { best = c; bv = v; }
     }
 
-    // busqueda local paso 1 y paso 0.5 (px del nivel actual)
+    // busqueda local paso 1, 0.5 y (en el nivel final) 0.25 px del nivel actual
     float step = 1.0;
-    [unroll] for (int s = 0; s < 2; s++)
+    int rings = (int)gRadius;
+    [loop] for (int s = 0; s < rings; s++)
     {
         float2 center = bv;
         [unroll] for (int y = -1; y <= 1; y++)
@@ -193,6 +193,7 @@ void CSWarp(uint3 id : SV_DispatchThreadID)
     float bestD = 1e9;
     float3 bestA = 0, bestB = 0;
     float bestCost = 0;
+    float2 bestV = 0;
     [unroll] for (int j = 0; j < 5; j++)
     {
         float2 v = cands[j];
@@ -200,14 +201,44 @@ void CSWarp(uint3 id : SV_DispatchThreadID)
         float3 cb = tB.SampleLevel(sLin, (pix + (1.0 - t) * v) * gInvFullSize, 0).rgb;
         float d = dot(abs(ca - cb), float3(0.333, 0.334, 0.333));
         if (j == 0) d *= 0.9; // pequena preferencia por el vector suavizado
-        if (d < bestD) { bestD = d; bestA = ca; bestB = cb; bestCost = costs[j]; }
+        if (d < bestD) { bestD = d; bestA = ca; bestB = cb; bestCost = costs[j]; bestV = v; }
     }
 
-    // oclusion / mala coincidencia: usa el frame mas cercano en el tiempo en vez de mezclar
+    // oclusion / mala coincidencia
     float k1 = saturate((bestD - gOcclThresh) / gOcclThresh);
     float k2 = saturate((bestCost - 0.06) / 0.06);
     float occK = max(k1, k2);
     float wNear = t < 0.5 ? 0.0 : 1.0;
+    if (occK > 0.0)
+    {
+        // busca el vector de la "otra capa" (objeto que tapa / fondo) alrededor
+        float2 vo = bestV;
+        float far = 0;
+        [unroll] for (int q = 0; q < 8; q++)
+        {
+            int2 off = int2(q == 0 ? -4 : q == 1 ? 4 : q == 4 ? -3 : q == 5 ? 3 : q == 6 ? -3 : q == 7 ? 3 : 0,
+                            q == 2 ? -4 : q == 3 ? 4 : q == 4 ? -3 : q == 5 ? -3 : q == 6 ? 3 : q == 7 ? 3 : 0);
+            float2 vv = tM[clamp(i0 + off, int2(0, 0), maxm)].xy;
+            float dd = dot(vv - bestV, vv - bestV);
+            if (dd > far) { far = dd; vo = vv; }
+        }
+        [unroll] for (int kk = 0; kk < 5; kk++)
+        {
+            float dd2 = dot(cands[kk] - bestV, cands[kk] - bestV);
+            if (dd2 > far) { far = dd2; vo = cands[kk]; }
+        }
+        if (far > 1.0)
+        {
+            float2 pa = pix - t * bestV;
+            float2 pb = pix + (1.0 - t) * bestV;
+            // si la muestra de B pertenece a la otra capa, existe en A desplazada por vo
+            float3 aOfB = tA.SampleLevel(sLin, (pb - vo) * gInvFullSize, 0).rgb;
+            float3 bOfA = tB.SampleLevel(sLin, (pa + vo) * gInvFullSize, 0).rgb;
+            float eB = dot(abs(bestB - aOfB), float3(0.333, 0.334, 0.333)); // pequeno: B esta tapado -> usar A
+            float eA = dot(abs(bestA - bOfA), float3(0.333, 0.334, 0.333)); // pequeno: A esta tapado -> usar B
+            wNear = saturate(0.5 + (eB - eA) * 8.0);
+        }
+    }
     float w = lerp(t, wNear, occK);
     float3 c = lerp(bestA, bestB, w);
     uOut[id.xy] = float4(c, 1);
