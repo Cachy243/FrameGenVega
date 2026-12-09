@@ -43,6 +43,9 @@ jobs:
         run: |
           $p = Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--selftest','resultados','--warp' -Wait -PassThru
           Get-Content resultados\selftest.txt
+          Add-Content $env:GITHUB_STEP_SUMMARY '<pre>'
+          Get-Content resultados\selftest.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+          Add-Content $env:GITHUB_STEP_SUMMARY '</pre>'
           if ($p.ExitCode -ne 0) { Write-Host "Log:"; Get-Content "$env:APPDATA\FrameGenVega\log.txt" -Tail 40; exit 1 }
 
       - name: Prueba en vivo (captura + superposicion + presentacion)
@@ -51,6 +54,10 @@ jobs:
         run: |
           $p = Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--livetest','resultados' -Wait -PassThru
           Get-Content resultados\livetest.txt -ErrorAction SilentlyContinue
+          Add-Content $env:GITHUB_STEP_SUMMARY '<pre>'
+          Get-Content resultados\livetest.txt -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:APPDATA\FrameGenVega\log.txt" -Tail 40 | Add-Content $env:GITHUB_STEP_SUMMARY
+          Add-Content $env:GITHUB_STEP_SUMMARY '</pre>'
           Write-Host "---- log ----"
           Get-Content "$env:APPDATA\FrameGenVega\log.txt" -Tail 60
           Copy-Item "$env:APPDATA\FrameGenVega\log.txt" resultados\log_livetest.txt -ErrorAction SilentlyContinue
