@@ -163,7 +163,7 @@ static void LoadCfg()
     c.sharp = GetPrivateProfileIntW(L"fg", L"sharp", c.sharp, p.c_str());
     c.showFps = GetPrivateProfileIntW(L"fg", L"showFps", c.showFps, p.c_str());
     c.mode = std::clamp(c.mode, 0, 1);
-    c.quality = std::clamp(c.quality, 0, 1);
+    c.quality = std::clamp(c.quality, 0, 2);
     c.scale = std::clamp(c.scale, 0, 2);
     c.sharp = std::clamp(c.sharp, 0, 10);
     SetCfg(c);
@@ -475,7 +475,7 @@ public:
         Run(csCoarse.Get(), { A.lum[3].srv.Get(), B.lum[3].srv.Get() }, motion[3].uav.Get(), lw[3], lh[3]);
         // mediana 3x3: quita vectores sueltos erroneos antes de refinar
         Run(csMed.Get(), { nullptr, nullptr, motion[3].srv.Get() }, motionMed.uav.Get(), lw[3], lh[3]);
-        int last = quality ? 0 : 1;
+        int last = quality == 1 ? 0 : quality == 2 ? 2 : 1; // 0 = 1/4, 1 = calidad 1/2, 2 = ultra 1/8
         for (int k = 2; k >= last; k--)
         {
             CBData e = MkCB(lw[k], lh[k]);
@@ -1472,8 +1472,8 @@ static void CostModel(Report& R, int W, int H, int quality, double& motionMs, do
     double coarseF = 18.0 * (1 + (2 * R5 + 1) * (2 * R5 + 1));   // parche 3x3 x 2 frames
     double refineF = 18.0 * (1 + 5 + 16) + 5;                     // 5 predictores + busqueda paso 1 y 0.5
     motionMs = v.Pass(n4, coarseF, coarseF * 2.5, n4 * 8 * 2) + v.Pass(n4, 9, 60, n4 * 16) + v.Pass(n3, refineF, refineF * 2.5, n3 * 16)
-        + v.Pass(n2, refineF, refineF * 2.5, n2 * 16);
-    if (quality) motionMs += v.Pass(n1, refineF, refineF * 2.5, n1 * 16);
+        + (quality == 2 ? 0.0 : v.Pass(n2, refineF, refineF * 2.5, n2 * 16));
+    if (quality == 1) motionMs += v.Pass(n1, refineF, refineF * 2.5, n1 * 16);
     warpMs = v.Pass(full, 27, 90, full * 4 * 2 * 1.5 + full * 4);
     // FSR 1 a 1080p de salida desde la misma resolucion (solo RCAS) o EASU desde 720p
     double outPx = 1920.0 * 1080.0;
@@ -1500,6 +1500,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
         { "Paneo de camara + objeto, t=0.25 (adaptativo)", { { 24, -12 }, { -40, 32 }, { 900, 400 }, 220, 0 }, 0.25f, 0, 30.0 },
         { "Movimiento rapido (ULTRAKILL), t=0.5", { { 64, 8 }, { -56, 0 }, { 1000, 500 }, 260, 0 }, 0.5f, 0, 30.0 },
         { "Paneo de camara + objeto, modo Calidad", { { 24, -10 }, { -40, 30 }, { 900, 400 }, 220, 0 }, 0.5f, 1, 30.0 },
+        { "Paneo de camara + objeto, modo Ultra rendimiento", { { 24, -10 }, { -40, 30 }, { 900, 400 }, 220, 0 }, 0.5f, 2, 26.0 },
         { "Caminar hacia delante (zoom 4%, Minecraft/Palworld), t=0.5", { { 0, 0 }, { 0, 0 }, { 0, 0 }, 0, 1 }, 0.5f, 0, 35.0 },
         { "Paneo con cambio de luz (+8% brillo), t=0.5", { { 24, -10 }, { 0, 0 }, { -9999, -9999 }, 0, 2 }, 0.5f, 0, 25.0 },
     };
@@ -1545,7 +1546,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
             snprintf(msg, sizeof(msg), "Calidad del frame generado > %.0f dB", cs.minPsnr);
             R.Check(pI > cs.minPsnr, msg);
         }
-        if (cs.sc.kind != 0) continue;
+        if (cs.sc.kind != 0 || cs.quality == 2) continue; // en Ultra el campo es de 1/8: solo se mide la imagen
 
         // vectores de movimiento
         std::vector<uint8_t> dummy;
@@ -1678,7 +1679,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
         struct Res { int w, h; const char* n; } res[] = { { 1920, 1080, "1080p" }, { 1600, 900, "900p" }, { 1280, 720, "720p" } };
         for (auto& r : res)
         {
-            for (int q = 0; q < 2; q++)
+            for (int q = 0; q < 3; q++)
             {
                 double mo, wa, py, fs;
                 CostModel(R, r.w, r.h, q, mo, wa, py, fs);
@@ -1687,7 +1688,7 @@ static int Run(const std::wstring& outDir, bool forceWarp)
                 double x2At30 = (perReal + perGen) * 30.0 / 10.0; // % de GPU usado a 30 FPS reales (x2)
                 double ad45 = (perReal * 45 + perGen * 15 + fs * 0) / 10.0;
                 R.P("%s %s: piramide %.2f ms, movimiento %.2f ms, warp %.2f ms, FSR %.2f ms -> x2 a 30 FPS usa ~%.0f%% de la GPU; adaptativo 45->60 ~%.0f%%",
-                    r.n, q ? "Calidad    " : "Rendimiento", py, mo, wa, fs, x2At30, ad45);
+                    r.n, q == 1 ? "Calidad    " : q == 2 ? "Ultra      " : "Rendimiento", py, mo, wa, fs, x2At30, ad45);
                 if (r.w == 1920 && q == 0) R.Check(perReal + perGen < 6.0, "1080p modo Rendimiento cabe en la Vega 8 (< 6 ms = menos del 18% de la GPU a 30 FPS)");
                 if (r.w == 1280 && q == 0) R.Check(perReal + perGen < 3.0, "720p + FSR modo Rendimiento es ligero en la Vega 8 (< 3 ms = menos del 9% de la GPU a 30 FPS)");
             }
@@ -1877,7 +1878,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l)
         Combo(IDC_FPS, y, { L"Hz de la pantalla", L"60", L"75", L"90", L"120", L"144" }, fsel);
         y += S(36);
         Lbl(L"Calidad del movimiento:", y);
-        Combo(IDC_QUAL, y, { L"Rendimiento (recomendado Vega 8)", L"Calidad (más GPU)" }, c.quality);
+        Combo(IDC_QUAL, y, { L"Rendimiento (recomendado Vega 8)", L"Calidad (más GPU)", L"Ultra rendimiento (juegos pesados)" }, c.quality);
         y += S(36);
         Lbl(L"Escalado:", y);
         Combo(IDC_SCALE, y, { L"Apagado (tamaño original)", L"FSR 1 (pantalla completa)", L"Bilineal (pantalla completa)" }, c.scale);
