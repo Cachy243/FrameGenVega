@@ -1,0 +1,80 @@
+name: Compilar y probar FrameGen Vega
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar AMD FidelityFX FSR 1 (MIT)
+        shell: pwsh
+        run: |
+          git clone -q https://github.com/GPUOpen-Effects/FidelityFX-FSR.git ffxsrc
+          git -C ffxsrc checkout -q a21ffb8f6c13233ba336352bdff293894c706575
+          New-Item -ItemType Directory -Force third_party/ffx | Out-Null
+          Copy-Item ffxsrc/ffx-fsr/*.h third_party/ffx/
+          Copy-Item ffxsrc/license.txt third_party/ffx/LICENSE.txt -ErrorAction SilentlyContinue
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compilar shaders (fxc)
+        run: python tools/build_shaders.py
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compilar FrameGenVega.exe (MSVC)
+        shell: cmd
+        run: cl /nologo /O2 /EHsc /std:c++17 /utf-8 /MT /W3 /DUNICODE /D_UNICODE /Ibuild /Ithird_party/ffx src/app.cpp /Fe:FrameGenVega.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib ole32.lib comctl32.lib shell32.lib user32.lib gdi32.lib uuid.lib advapi32.lib
+
+      - name: Autoprueba con GPU simulada (WARP) + simulacion Vega 8
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--selftest','resultados','--warp' -Wait -PassThru
+          Get-Content resultados\selftest.txt
+          if ($p.ExitCode -ne 0) { Write-Host "Log:"; Get-Content "$env:APPDATA\FrameGenVega\log.txt" -Tail 40; exit 1 }
+
+      - name: Prueba en vivo (captura + superposicion + presentacion)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process -FilePath .\FrameGenVega.exe -ArgumentList '--livetest','resultados' -Wait -PassThru
+          Get-Content resultados\livetest.txt -ErrorAction SilentlyContinue
+          Write-Host "---- log ----"
+          Get-Content "$env:APPDATA\FrameGenVega\log.txt" -Tail 60
+          Copy-Item "$env:APPDATA\FrameGenVega\log.txt" resultados\log_livetest.txt -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resultados-pruebas
+          path: resultados
+
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force paquete | Out-Null
+          Copy-Item FrameGenVega.exe, LEEME.txt paquete/
+          Copy-Item resultados\selftest.txt paquete\resultados_pruebas.txt
+          Copy-Item third_party\ffx\LICENSE.txt paquete\LICENCIA_FSR.txt -ErrorAction SilentlyContinue
+          Compress-Archive -Path paquete\* -DestinationPath FrameGenVega.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: FrameGen Vega v${{ github.run_number }}
+          body: |
+            Descarga **FrameGenVega.exe** (o el .zip con instrucciones) y ábrelo. No necesita instalar nada.
+            Pon el juego en ventana sin bordes, haz clic en el juego y pulsa **Ctrl+Alt+F**.
+          files: |
+            FrameGenVega.exe
+            FrameGenVega.zip
