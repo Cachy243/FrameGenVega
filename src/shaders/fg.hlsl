@@ -158,6 +158,53 @@ void CSMotionRefine(uint3 id : SV_DispatchThreadID)
     uMotion[id.xy] = float4(bv * gLevelScale, best, 1);
 }
 
+// Refinamiento subpixel Lucas-Kanade (1 iteracion) a 1/2 de resolucion.
+// Corrige el error de +-1..2 px que deja la busqueda por bloques en niveles gruesos.
+[numthreads(8, 8, 1)]
+void CSMotionLK(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)gSize.x || id.y >= (uint)gSize.y) return;
+    float2 p = float2(id.xy) + 0.5;
+    float4 m = tMPrev.SampleLevel(sLin, p / gSize, 0);
+    float2 vl = m.xy / gLevelScale;
+    float2 pa = (p - 0.5 * vl) * gInvSize;
+    float2 pb = (p + 0.5 * vl) * gInvSize;
+    float a[25], b[25];
+    [unroll] for (int yy = 0; yy < 5; yy++)
+    {
+        [unroll] for (int xx = 0; xx < 5; xx++)
+        {
+            float2 o = float2(xx - 2, yy - 2) * gInvSize;
+            a[yy * 5 + xx] = tLA.SampleLevel(sLin, pa + o, 0);
+            b[yy * 5 + xx] = tLB.SampleLevel(sLin, pb + o, 0);
+        }
+    }
+    float hxx = 0, hxy = 0, hyy = 0, bx = 0, by = 0;
+    [unroll] for (int y2 = 1; y2 < 4; y2++)
+    {
+        [unroll] for (int x2 = 1; x2 < 4; x2++)
+        {
+            int c = y2 * 5 + x2;
+            float gx = 0.25 * ((a[c + 1] - a[c - 1]) + (b[c + 1] - b[c - 1]));
+            float gy = 0.25 * ((a[c + 5] - a[c - 5]) + (b[c + 5] - b[c - 5]));
+            float r = b[c] - a[c];
+            hxx += gx * gx; hxy += gx * gy; hyy += gy * gy;
+            bx += gx * r; by += gy * r;
+        }
+    }
+    float det = hxx * hyy - hxy * hxy;
+    float2 dv = float2(0, 0);
+    if (det > 1e-7 && (hxx + hyy) > 1e-4)
+    {
+        dv.x = -(hyy * bx - hxy * by) / det;
+        dv.y = -(hxx * by - hxy * bx) / det;
+        if (dot(dv, dv) > 2.25) dv = float2(0, 0); // fuera de rango: no confiar
+    }
+    // no mover el vector cero de zonas estaticas (HUD)
+    if (dot(vl, vl) < 1e-6 && dot(dv, dv) < 0.0625) dv = float2(0, 0);
+    uMotion[id.xy] = float4((vl + dv) * gLevelScale, m.z, 1);
+}
+
 // ---------------------------------------------------------------------------
 // Warp: genera el frame intermedio en t a resolucion completa
 // ---------------------------------------------------------------------------
