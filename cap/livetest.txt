@@ -1,0 +1,14 @@
+FrameGen Vega 1.0 - prueba en vivo (6 s por modo)
+Modo adaptativo: candidatos=139 reales=94 duplicados=44 generados=26 presentados=276 estado=0
+[OK ] Adaptativo: captura frames del juego
+[OK ] Adaptativo: genera frames
+[OK ] Adaptativo: muestra mas FPS que el juego
+Modo x2: candidatos=75 reales=61 duplicados=13 generados=45 presentados=81 estado=0
+[OK ] x2: captura frames del juego
+[OK ] x2: genera frames
+[OK ] x2: muestra mas FPS que el juego
+Modo adaptativo + FSR: candidatos=73 reales=63 duplicados=9 generados=34 presentados=128 estado=0
+[OK ] Adaptativo: captura frames del juego
+[OK ] Adaptativo: genera frames
+[OK ] Adaptativo: muestra mas FPS que el juego
+RESULTADO: TODO OK

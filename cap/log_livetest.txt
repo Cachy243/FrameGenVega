@@ -1,0 +1,33 @@
+[06:03:36.916] FrameGen Vega 1.0
+[06:03:36.917] FrameGen Vega 1.0 - prueba en vivo (6 s por modo)
+[06:03:36.945] Iniciando sesion para ventana 0x000000000002017C
+[06:03:36.957] GPU: Microsoft Basic Render Driver (VRAM dedicada 0 MB, compartida 8189 MB) nivel 0xb100
+[06:03:36.961] Captura DXGI: 1024x768 formato 87 rotacion 1
+[06:03:36.963] Fuente 924x540, movimiento final a 231x135
+[06:03:36.972] Superposicion visible
+[06:03:42.964] Sesion terminada: reales=94 duplicados=44 generados=26 presentados=276
+[06:03:42.964] Modo adaptativo: candidatos=139 reales=94 duplicados=44 generados=26 presentados=276 estado=0
+[06:03:42.964] [OK ] Adaptativo: captura frames del juego
+[06:03:42.964] [OK ] Adaptativo: genera frames
+[06:03:42.964] [OK ] Adaptativo: muestra mas FPS que el juego
+[06:03:42.970] Iniciando sesion para ventana 0x000000000002017C
+[06:03:42.972] GPU: Microsoft Basic Render Driver (VRAM dedicada 0 MB, compartida 8189 MB) nivel 0xb100
+[06:03:42.977] Captura DXGI: 1024x768 formato 87 rotacion 1
+[06:03:42.979] Fuente 924x540, movimiento final a 231x135
+[06:03:42.981] Superposicion visible
+[06:03:48.987] Sesion terminada: reales=61 duplicados=13 generados=45 presentados=81
+[06:03:48.998] Modo x2: candidatos=75 reales=61 duplicados=13 generados=45 presentados=81 estado=0
+[06:03:48.998] [OK ] x2: captura frames del juego
+[06:03:48.998] [OK ] x2: genera frames
+[06:03:48.999] [OK ] x2: muestra mas FPS que el juego
+[06:03:49.107] Iniciando sesion para ventana 0x000000000002017C
+[06:03:49.109] GPU: Microsoft Basic Render Driver (VRAM dedicada 0 MB, compartida 8189 MB) nivel 0xb100
+[06:03:49.114] Captura DXGI: 1024x768 formato 87 rotacion 1
+[06:03:49.116] Fuente 924x540, movimiento final a 231x135
+[06:03:49.118] Superposicion visible
+[06:03:55.134] Sesion terminada: reales=63 duplicados=9 generados=34 presentados=128
+[06:03:55.136] Modo adaptativo + FSR: candidatos=73 reales=63 duplicados=9 generados=34 presentados=128 estado=0
+[06:03:55.137] [OK ] Adaptativo: captura frames del juego
+[06:03:55.137] [OK ] Adaptativo: genera frames
+[06:03:55.138] [OK ] Adaptativo: muestra mas FPS que el juego
+[06:03:55.176] RESULTADO: TODO OK

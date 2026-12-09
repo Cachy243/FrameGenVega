@@ -1,0 +1,106 @@
+FrameGen Vega 1.0 - autoprueba
+[OK ] Iniciar Direct3D 11 (WARP: GPU simulada por software)
+[OK ] Crear texturas 1920x1080
+
+== Caso 1: Paneo de camara + objeto, t=0.5 (x2)
+PSNR frame generado: 34.52 dB | mezcla simple: 18.64 dB | repetir frame: 16.85 dB
+  zona del objeto y bordes: 22.04 dB | fondo: 47.14 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 30 dB
+Vector fondo: (24.0, -10.0) esperado (24, -10)
+[OK ] Movimiento del fondo correcto
+Vector objeto: (-40.3, 29.9) esperado (-40, 30)
+[OK ] Movimiento del objeto correcto
+Vector HUD: (0.0, 0.0) esperado (0, 0)
+[OK ] El HUD estatico no se mueve
+PSNR del HUD: 99.00 dB
+[OK ] HUD sin distorsion
+
+== Caso 2: Paneo de camara + objeto, t=0.25 (adaptativo)
+PSNR frame generado: 34.88 dB | mezcla simple: 20.01 dB | repetir frame: 19.25 dB
+  zona del objeto y bordes: 22.25 dB | fondo: 54.44 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 30 dB
+Vector fondo: (24.0, -12.0) esperado (24, -12)
+[OK ] Movimiento del fondo correcto
+Vector objeto: (-40.0, 32.0) esperado (-40, 32)
+[OK ] Movimiento del objeto correcto
+Vector HUD: (0.0, 0.0) esperado (0, 0)
+[OK ] El HUD estatico no se mueve
+PSNR del HUD: 99.00 dB
+[OK ] HUD sin distorsion
+
+== Caso 3: Movimiento rapido (ULTRAKILL), t=0.5
+PSNR frame generado: 32.25 dB | mezcla simple: 17.07 dB | repetir frame: 15.18 dB
+  zona del objeto y bordes: 21.61 dB | fondo: 38.28 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 30 dB
+Vector fondo: (64.0, 8.0) esperado (64, 8)
+[OK ] Movimiento del fondo correcto
+Vector objeto: (-56.0, 0.0) esperado (-56, 0)
+[OK ] Movimiento del objeto correcto
+Vector HUD: (0.0, 0.0) esperado (0, 0)
+[OK ] El HUD estatico no se mueve
+PSNR del HUD: 99.00 dB
+[OK ] HUD sin distorsion
+
+== Caso 4: Paneo de camara + objeto, modo Calidad
+PSNR frame generado: 34.25 dB | mezcla simple: 18.64 dB | repetir frame: 16.85 dB
+  zona del objeto y bordes: 21.93 dB | fondo: 44.80 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 30 dB
+Vector fondo: (24.0, -10.0) esperado (24, -10)
+[OK ] Movimiento del fondo correcto
+Vector objeto: (-40.0, 30.0) esperado (-40, 30)
+[OK ] Movimiento del objeto correcto
+Vector HUD: (0.0, 0.0) esperado (0, 0)
+[OK ] El HUD estatico no se mueve
+PSNR del HUD: 99.00 dB
+[OK ] HUD sin distorsion
+
+== Caso 5: Paneo de camara + objeto, modo Ultra rendimiento
+PSNR frame generado: 28.11 dB | mezcla simple: 18.64 dB | repetir frame: 16.85 dB
+  zona del objeto y bordes: 21.72 dB | fondo: 29.02 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 26 dB
+
+== Caso 6: Caminar hacia delante (zoom 4%, Minecraft/Palworld), t=0.5
+PSNR frame generado: 45.05 dB | mezcla simple: 20.06 dB | repetir frame: 18.09 dB
+  zona del objeto y bordes: 99.00 dB | fondo: 45.05 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 35 dB
+
+== Caso 7: Paneo con cambio de luz (+8% brillo), t=0.5
+PSNR frame generado: 27.04 dB | mezcla simple: 18.39 dB | repetir frame: 16.34 dB
+  zona del objeto y bordes: 99.00 dB | fondo: 27.04 dB
+[OK ] El frame generado es claramente mejor que mezclar o repetir
+[OK ] Calidad del frame generado > 25 dB
+
+== Deteccion de frames duplicados
+Frames iguales: max=0
+[OK ] Frames repetidos se detectan como duplicados
+Frames distintos (movimiento minimo): max=18223
+[OK ] Frames nuevos se detectan como nuevos
+
+== Escalado FSR 1 (1280x720 -> 1920x1080)
+Detalle (gradiente) FSR=6316726 bilineal=5446648 | brillo medio FSR=132.9 bilineal=132.5
+[OK ] FSR da mas nitidez que el escalado bilineal
+[OK ] FSR conserva los colores
+
+== Simulacion de rendimiento en AMD Radeon Vega 8 (Ryzen 7 5875U, 16 GB DDR4 doble canal)
+(modelo calculado con las unidades de textura, shaders y ancho de banda de la Vega 8;
+ WARP mide en la CPU del servidor y solo sirve como referencia)
+Tiempo por frame generado en este servidor (WARP/CPU): 453.7 ms
+1080p Rendimiento: piramide 0.48 ms, movimiento 3.09 ms, warp 2.06 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~17% de la GPU; adaptativo 45->60 ~19%
+[OK ] 1080p modo Rendimiento cabe en la Vega 8 (< 6 ms = menos del 18% de la GPU a 30 FPS)
+1080p Calidad    : piramide 0.48 ms, movimiento 10.70 ms, warp 2.06 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~40% de la GPU; adaptativo 45->60 ~53%
+1080p Ultra      : piramide 0.48 ms, movimiento 1.18 ms, warp 2.06 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~11% de la GPU; adaptativo 45->60 ~11%
+900p Rendimiento: piramide 0.35 ms, movimiento 2.17 ms, warp 1.43 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~12% de la GPU; adaptativo 45->60 ~13%
+900p Calidad    : piramide 0.35 ms, movimiento 7.46 ms, warp 1.43 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~28% de la GPU; adaptativo 45->60 ~37%
+900p Ultra      : piramide 0.35 ms, movimiento 0.84 ms, warp 1.43 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~8% de la GPU; adaptativo 45->60 ~8%
+720p Rendimiento: piramide 0.26 ms, movimiento 1.42 ms, warp 0.92 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~8% de la GPU; adaptativo 45->60 ~9%
+[OK ] 720p + FSR modo Rendimiento es ligero en la Vega 8 (< 3 ms = menos del 9% de la GPU a 30 FPS)
+720p Calidad    : piramide 0.26 ms, movimiento 4.81 ms, warp 0.92 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~18% de la GPU; adaptativo 45->60 ~24%
+720p Ultra      : piramide 0.26 ms, movimiento 0.57 ms, warp 0.92 ms, FSR 1.52 ms -> x2 a 30 FPS usa ~5% de la GPU; adaptativo 45->60 ~5%
+
+RESULTADO: TODO OK
