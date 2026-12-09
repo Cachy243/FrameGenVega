@@ -13,6 +13,7 @@ ENTRIES = [
     ("fg.hlsl", "CSDiff", "cs_5_0", []),
     ("fg.hlsl", "CSMotionCoarse", "cs_5_0", []),
     ("fg.hlsl", "CSMotionRefine", "cs_5_0", []),
+    ("fg.hlsl", "CSMotionLK", "cs_5_0", []),
     ("fg.hlsl", "CSWarp", "cs_5_0", []),
     ("fg.hlsl", "VSFull", "vs_5_0", []),
     ("fg.hlsl", "PSCopy", "ps_5_0", []),
