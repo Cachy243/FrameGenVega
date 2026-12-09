@@ -4,8 +4,10 @@ Hecho para: Ryzen 7 5875U con Radeon Vega 8, 16 GB RAM doble canal, Windows 11.
 
 CÓMO USARLA
 1. Abre FrameGenVega.exe (no se instala nada).
+   Si Windows dice "Windows protegió su PC": clic en "Más información" > "Ejecutar de todas formas".
 2. Abre tu juego y ponlo en "Ventana sin bordes" (Borderless / Windowed Fullscreen).
-   - Minecraft: F11 funciona. ULTRAKILL / Palworld / GTA V: Opciones > Pantalla > Ventana sin bordes.
+   - Minecraft: usa la ventana maximizada (si con F11 se ve negro, sal de F11).
+   - ULTRAKILL / Palworld / GTA V: Opciones > Pantalla > Ventana sin bordes.
    - Roblox: ventana normal o maximizada.
 3. Haz clic dentro del juego y pulsa Ctrl+Alt+F. Para quitarlo, pulsa Ctrl+Alt+F otra vez.
    (También puedes usar el botón "Activar en 5 segundos" y cambiar al juego).
@@ -20,7 +22,7 @@ QUÉ MODO USAR
 CONSEJOS PARA LA VEGA 8
 - Conecta el cargador y usa el modo de energía "Máximo rendimiento".
 - En el BIOS de la HP, si se puede, deja 2 GB de memoria para la GPU (UMA Frame Buffer).
-- Desactiva HDR en Windows.
+- Limita los FPS del juego (30 para x2, 40-45 para adaptativo): así sobra GPU para generar.
 
 SI ALGO FALLA
 - Botón "Abrir carpeta del log" > manda el archivo log.txt.
