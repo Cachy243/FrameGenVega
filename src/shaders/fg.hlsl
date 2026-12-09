@@ -206,9 +206,9 @@ void CSWarp(uint3 id : SV_DispatchThreadID)
     // oclusion / mala coincidencia: usa el frame mas cercano en el tiempo en vez de mezclar
     float k1 = saturate((bestD - gOcclThresh) / gOcclThresh);
     float k2 = saturate((bestCost - 0.06) / 0.06);
-    float k = max(k1, k2);
+    float occK = max(k1, k2);
     float wNear = t < 0.5 ? 0.0 : 1.0;
-    float w = lerp(t, wNear, k);
+    float w = lerp(t, wNear, occK);
     float3 c = lerp(bestA, bestB, w);
     uOut[id.xy] = float4(c, 1);
 }
